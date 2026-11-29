@@ -22,8 +22,9 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"          # iPhone only
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Signing is intentionally empty: CI builds pass CODE_SIGNING_ALLOWED=NO,
-    # the unsigned .ipa is signed later with Sideloadly/SideStore.
+    # Signing is intentionally empty: testflight.yml sets automatic signing
+    # from the command line; build-ipa.yml builds with CODE_SIGNING_ALLOWED=NO
+    # (fallback .ipa for Sideloadly).
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: ""
     DEVELOPMENT_TEAM: ""
@@ -39,6 +40,10 @@ targets:
     sources:
       - path: Sources
       - path: Resources
+        excludes: ["PrivacyInfo.xcprivacy"]
+      # Privacy manifest (required-reason APIs), copied into the bundle.
+      - path: Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: StorageCore
         product: StorageCore
@@ -57,6 +62,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        UIRequiresFullScreen: true   # portrait only: avoids upload error 90474
         UIApplicationSupportsIndirectInputEvents: true
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true

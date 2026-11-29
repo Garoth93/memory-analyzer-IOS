@@ -1,8 +1,8 @@
 name: build-ipa
 
 # Builds every app in apps/ for a real iOS device WITHOUT code signing and
-# uploads an unsigned .ipa as a workflow artifact. The .ipa is then signed
-# on the user's side with Sideloadly / SideStore (free Apple account).
+# uploads an unsigned .ipa as a workflow artifact. Fallback to TestFlight
+# (testflight.yml): the .ipa can be signed with Sideloadly / SideStore.
 
 on:
   push:
@@ -76,6 +76,7 @@ jobs:
           # Show bundle id + version for the logs
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist"
           /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist"
+          test -f "$APP_PATH/PrivacyInfo.xcprivacy" && echo "PrivacyInfo.xcprivacy presente" || echo "::warning::PrivacyInfo.xcprivacy assente dal bundle"
 
       - name: Upload unsigned .ipa
         uses: actions/upload-artifact@v4

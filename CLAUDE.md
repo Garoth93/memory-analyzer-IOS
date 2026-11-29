@@ -2,11 +2,12 @@
 
 Repo di app iOS **native (Swift + SwiftUI)** personali, sviluppate senza Mac:
 il codice viene scritto su Linux (Claude Code) e compilato **solo** su GitHub
-Actions con runner macOS. Le app non vanno su App Store: l'utente scarica il
-`.ipa` non firmato dagli artifact e lo firma con Sideloadly/SideStore.
+Actions con runner macOS. Le app non vanno su App Store: l'utente le installa
+da **TestFlight** (account Apple a pagamento, firma automatica in CI); il
+`.ipa` non firmato per Sideloadly resta come ripiego.
 
-Stessa impostazione delle repo `Garoth93/home-alarm-IOS` e
-`Garoth93/LTIDI-Last-Time-I-Did-It-IOS`.
+Stessa impostazione delle repo `Garoth93/tessere-IOS`, `Garoth93/montagna-360`,
+`Garoth93/home-alarm-IOS` e `Garoth93/LTIDI-Last-Time-I-Did-It-IOS`.
 
 ## Vincoli fissi
 
@@ -16,7 +17,10 @@ Stessa impostazione delle repo `Garoth93/home-alarm-IOS` e
   `apps/<app>/project.yml` con XcodeGen. `.gitignore` lo esclude.
 - La repo è **pubblica**: mai committare segreti, chiavi API, certificati,
   profili di provisioning, dati personali, Team ID reali.
-- Account Apple gratuito: nessuna firma in CI (`CODE_SIGNING_ALLOWED=NO`).
+- Firma solo in `testflight.yml` (automatica, chiave API App Store Connect).
+  Mai certificati, profili o `.p8` nella repo; Team ID solo nei secrets.
+- **PRIVACY**: mai committare dati dell'utente (analisi salvate, nomi di file
+  o foto reali); i test usano solo dati sintetici generati nel codice.
 - Non modificare impostazioni della repo o secrets: spiegare all'utente cosa
   configurare.
 
@@ -34,6 +38,7 @@ packages/<NomePackage>/    Swift Package con la logica NON grafica
   Tests/<NomePackage>Tests/ XCTest, eseguiti anche su Linux
 .github/workflows/         CI (vedi sotto)
 .github/actions/setup-xcode/ composite action: seleziona Xcode, installa XcodeGen, genera il progetto
+scripts/                   asc_bundle_ids.py (diagnostica App ID), asc_revoke_certs.py (usati da testflight.yml)
 ```
 
 App presenti:
@@ -78,6 +83,17 @@ MemoryAnalyzer ("Memoria" sulla Home): analizzatore dello spazio in stile
 - Persistenza in Application Support/MemoryAnalyzer: `settings.json`,
   `photos.json` (elementi, l'albero si ricostruisce), `folders/<uuid>.json`
   (albero completo + bookmark). JSON compatto per i file grandi.
+- **Nessun backup iCloud** (scelta voluta): le impostazioni sono poche e
+  grafiche, le analisi si rifanno in pochi secondi, gli identificativi delle
+  foto e i bookmark delle cartelle valgono solo su quel dispositivo e i nomi
+  di foto/file sono dati personali. Quindi niente capability iCloud, niente
+  container, niente `.entitlements`. Se in futuro si aggiungono dati non
+  ricostruibili (storico dello spazio, cartelle escluse) seguire la
+  procedura "Backup iCloud Drive" di `Garoth93/tessere-IOS` (container
+  condiviso `iCloud.com.garoth93.backup`, sottocartella `Memoria`).
+- `Resources/PrivacyInfo.xcprivacy`: API "required reason" usate (spazio
+  disco 85F4.1; date dei file DDA9.1, 3B52.1, C617.1), nessun tracciamento né
+  dato raccolto. Va aggiornato se si usano altre API dell'elenco Apple.
 - Tema: `M3Theme` generato dal colore seme (`MaterialScheme` del package),
   font rounded, card tonali, segmented button, FAB; colori dei blocchi da
   `TileColorizer` (palette tonali per categoria `FileCategory`).
@@ -120,8 +136,41 @@ con `name`, target e scheme nel `project.yml`.
 | Workflow | Trigger | Cosa fa |
 |----------|---------|---------|
 | `build-simulator.yml` | push su ogni branch, PR, manuale | `xcodebuild build` per iOS Simulator, senza firma. Serve a vedere gli errori di compilazione. |
-| `build-ipa.yml` | push su `main` e `claude/**`, manuale | build Release per dispositivo con `CODE_SIGNING_ALLOWED=NO`, impacchetta `Payload/<App>.app` in `<App>-unsigned.ipa` e lo carica come artifact (30 giorni). |
+| `build-ipa.yml` | push su `main` e `claude/**`, manuale | ripiego Sideloadly: build Release per dispositivo con `CODE_SIGNING_ALLOWED=NO`, impacchetta `Payload/<App>.app` in `<App>-unsigned.ipa` e lo carica come artifact (30 giorni). |
 | `test-linux.yml` | push su ogni branch, PR, manuale | `swift test` su ogni package in `packages/`. |
+| `testflight.yml` | manuale, push su `main` e `claude/**` (solo `apps/`, `packages/`, `scripts/`), ogni ~60 giorni (1° dei mesi dispari) | archive firmato + export App Store + upload su TestFlight (vedi sotto). |
+
+### TestFlight
+
+Configurazione manuale (già fatta per Memoria):
+
+1. developer.apple.com › Identifiers: App ID esplicito
+   `com.garoth93.memoryanalyzer`, **nessuna capability aggiuntiva** (né
+   iCloud, né App Groups, né Background Modes).
+2. App Store Connect: scheda app con lo stesso ID pacchetto (sulla Home il
+   nome resta `CFBundleDisplayName` = "Memoria"), SKU `memoryanalyzer`,
+   gruppo TestFlight interno con distribuzione automatica; per gli esterni
+   le informazioni per i test (privacy policy = sezione Privacy del README).
+3. Secrets della repo: `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`,
+   `ASC_KEY_P8` (testo del `.p8`, anche in base64), chiave API con ruolo
+   **Admin** (la stessa delle altre app).
+
+Come funziona: `xcodebuild archive` con firma automatica
+(`-allowProvisioningUpdates` + chiave API: crea App ID/profilo se mancano e
+un certificato di sviluppo sul runner, revocato dallo step finale con
+`scripts/asc_revoke_certs.py`), `-exportArchive` con
+`method=app-store-connect`, `destination=upload` (firma di distribuzione
+gestita nel cloud da Apple e upload diretto). Build number =
+`github.run_number` del workflow; `MARKETING_VERSION` nel `project.yml` va
+alzato a mano per le nuove versioni. La build compare in TestFlight dopo
+5-30 minuti di elaborazione. TestFlight fa scadere le build dopo 90 giorni:
+la schedulazione ogni ~60 giorni le rinnova (gira sul branch di default della
+repo, oggi `claude/focused-thompson-6xc0v9`). Requisiti dell'upload già nel
+`project.yml`: `ITSAppUsesNonExemptEncryption: false`,
+`UIRequiresFullScreen: true` (app solo verticale, altrimenti errore 90474),
+icona 1024 senza trasparenza. Log di archive/export nell'artifact
+`testflight-logs`; lo step "App ID capabilities and profiles" stampa
+capability e profili dell'App ID.
 
 ### Come leggere i log di CI
 
